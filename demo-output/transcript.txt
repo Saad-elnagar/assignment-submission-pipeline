@@ -1,0 +1,220 @@
+================================================================================
+  TRANSCRIPT OF A REAL END-TO-END RUN  (not a mock-up)
+================================================================================
+  Date        : 2026-12-20
+  Shell       : PowerShell 7.4.6 (pwsh) on Linux
+  AWS CLI     : aws-cli/1.46.3
+  Endpoint    : http://localhost:4566
+  Emulator    : moto 5.2.7 (AWS-compatible emulator server)
+
+  Honest note about the emulator
+  ------------------------------
+  The project is written for the Floci emulator (docker run -p 4566:4566).
+  The machine that produced this transcript had no Docker, so Floci itself
+  could not be started here. The run below used moto, another AWS-compatible
+  emulator, listening on the same port. Every step is a plain AWS CLI call with
+  --endpoint-url http://localhost:4566, so the scripts run against Floci
+  unchanged - but this transcript proves the scripts and the AWS behaviour,
+  not Floci specifically.
+
+  Order: deploy -> demo -> consumers -> teardown -> nothing-left-behind check.
+================================================================================
+
+################################################################################
+# 1. ./Deploy-Pipeline.ps1
+################################################################################
+============================================================
+ Student assignment submission pipeline - deployment
+============================================================
+   [..] endpoint : http://localhost:4566
+   [..] region   : us-east-1
+   [..] prefix   : assignment
+
+== 0. Preflight
+   [ok] aws-cli/1.46.3 Python/3.10.12 Linux/7.3.4 botocore/1.43.62
+   [ok] account  : 123456789012
+
+== 1. S3 bucket
+   [ok] bucket   : assignment-submissions-bucket
+
+== 2. SNS topic
+   [ok] topic    : arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded
+   [ok] topic policy: s3.amazonaws.com may publish to this topic
+
+== 3. SQS queues
+   [ok] instructor: http://localhost:4566/123456789012/assignment-instructor-queue
+   [ok] staff     : http://localhost:4566/123456789012/assignment-staff-queue
+   [ok] queue policy set on assignment-instructor-queue
+   [ok] queue policy set on assignment-staff-queue
+
+== 4. SNS -> SQS subscriptions
+   [ok] instructor: arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded:29d91f2d-069f-4dd5-ab19-64c1df618a8b
+   [ok] staff    : arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded:4e548a08-dc75-4481-80cf-8a0d06bcea25
+
+== 5. IAM policy and consumer role
+   [ok] policy   : arn:aws:iam::123456789012:policy/assignment-pipeline-policy
+   [ok] role     : arn:aws:iam::123456789012:role/assignment-consumer-role
+   [ok] attached : assignment-pipeline-policy
+
+== 6. S3 bucket notification configuration
+   [ok] every object created under submissions/ is published to the topic
+   [ok] stored   : AssignmentUploaded -> arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded (s3:ObjectCreated:*)
+
+== Done
+   [ok] state written to /downloads/assignment-submission-pipeline/pipeline-state.json
+
+Next: ./Invoke-Demo.ps1
+
+################################################################################
+# 2. ./Invoke-Demo.ps1        <- the actual end-to-end proof
+################################################################################
+
+============================================================
+ END-TO-END DEMO: student submission, S3 -> SNS -> SQS fan-out
+============================================================
+   [..]  endpoint   : http://localhost:4566
+   [..]  region     : us-east-1
+   [..]  bucket     : assignment-submissions-bucket
+   [..]  topic      : arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded
+   [..]  instructor q: http://localhost:4566/123456789012/assignment-instructor-queue
+   [..]  staff q     : http://localhost:4566/123456789012/assignment-staff-queue
+   [..]  file        : /downloads/assignment-submission-pipeline/sample/assignment-sample.txt
+   [..]  object key : submissions/20261220-162158-assignment.txt
+
+------------------------------------------------------------------------------
+STEP 1 - Baseline: drain anything left over, then prove both queues are empty
+------------------------------------------------------------------------------
+   [..]  instructor: drained 1 leftover message(s)
+   [..]  staff: drained 1 leftover message(s)
+   instructor queue: visible=0 in-flight=0
+   staff queue     : visible=0 in-flight=0
+   PASS  both queues start empty
+
+------------------------------------------------------------------------------
+STEP 2 - Upload the assignment file to S3
+------------------------------------------------------------------------------
+   uploading 695 bytes to s3://assignment-submissions-bucket/submissions/20261220-162158-assignment.txt
+   stored  : assignment-submissions-bucket/submissions/20261220-162158-assignment.txt  (695 bytes, eTag "c217bc0e8b04ded45196d6399fd3d462")
+   PASS  the assignment file exists in the bucket
+
+------------------------------------------------------------------------------
+STEP 3 - Receive the notification from the instructor queue
+------------------------------------------------------------------------------
+   SQS MessageId   : f93aefe1-7da5-415f-8dd2-5d8fdf1e8afd
+   ReceiptHandle   : ojczmawvtuzfjljcesusdlljxaxymozmgbxaluexuvofhrnxenozyvkmmxmmgrsyegjetiqiatfmibpkjuhoscntgbcuihkysvxbtbixaskpxcqkorhwvpmnfqowdqzogthhgavivgdqvoxbdaapkuiwtfhfbbcmbgvlstoulniyjtxaqzuquagcp
+   SNS MessageId   : b51b9f9a-ec9f-4063-b884-b190c2bb10b9
+   SNS topic       : arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded
+   event           : ObjectCreated:Put
+   bucket / key    : assignment-submissions-bucket / submissions/20261220-162158-assignment.txt
+   object size     : 695 bytes
+   receive count   : 1
+
+------------------------------------------------------------------------------
+STEP 4 - Receive the notification from the staff queue
+------------------------------------------------------------------------------
+   SQS MessageId   : 5bec6ff1-beb1-49e1-a0a6-3a1f2a2cb4c7
+   ReceiptHandle   : orcoijkftatzlridtwvcsjpzdpiuyvekjohhinqdiqglgtkvfwaaqdzqrilycnkphmwbcvagwvnhnjcbdaeyccasnfuwkpvlxiuynqfiubtlawsuenidulnooujbnyewoeoeywvklhbwwprufwgmqptkjfyqmnyeaonfmjhxrzqyjyzdhxfymclia
+   SNS MessageId   : b51b9f9a-ec9f-4063-b884-b190c2bb10b9
+   SNS topic       : arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded
+   event           : ObjectCreated:Put
+   bucket / key    : assignment-submissions-bucket / submissions/20261220-162158-assignment.txt
+   object size     : 695 bytes
+
+------------------------------------------------------------------------------
+STEP 5 - Prove the fan-out: one notification, two independent copies
+------------------------------------------------------------------------------
+   The SNS MessageId is the notification SNS published. Both queues carry the same one.
+   The SQS MessageId is each queue's own message. Different values mean two separate copies.
+   PASS  instructor and staff got the same SNS notification
+   PASS  each queue holds its own message copy (different SQS MessageId)
+   PASS  both copies describe the same S3 object
+   PASS  each copy carries its own ReceiptHandle
+
+------------------------------------------------------------------------------
+STEP 6 - Delete each message with its ReceiptHandle
+------------------------------------------------------------------------------
+   ReceiptHandle is what DeleteMessage takes. It is not the MessageId.
+   deleting instructor copy  with ReceiptHandle ojczmawvtuzfjljcesusdlljxaxymozmgbxaluexuvofhrnxenozyvkmmxmmgrsyegjetiqiatfmibpkjuhoscntgbcuihkysvxbtbixaskpxcqkorhwvpmnfqowdqzogthhgavivgdqvoxbdaapkuiwtfhfbbcmbgvlstoulniyjtxaqzuquagcp
+   PASS  instructor copy deleted
+   deleting staff copy       with ReceiptHandle orcoijkftatzlridtwvcsjpzdpiuyvekjohhinqdiqglgtkvfwaaqdzqrilycnkphmwbcvagwvnhnjcbdaeyccasnfuwkpvlxiuynqfiubtlawsuenidulnooujbnyewoeoeywvklhbwwprufwgmqptkjfyqmnyeaonfmjhxrzqyjyzdhxfymclia
+   PASS  staff copy deleted
+
+------------------------------------------------------------------------------
+STEP 7 - Verify the messages are gone
+------------------------------------------------------------------------------
+   instructor queue: visible=0 in-flight=0
+   staff queue     : visible=0 in-flight=0
+   PASS  instructor queue is empty after the delete
+   PASS  staff queue is empty after the delete
+
+------------------------------------------------------------------------------
+RESULT
+------------------------------------------------------------------------------
+   8 of 8 checks passed
+
+DEMO PASSED - the submission pipeline is working end to end.
+  S3 object   : s3://assignment-submissions-bucket/submissions/20261220-162158-assignment.txt
+  Notification: SNS b51b9f9a-ec9f-4063-b884-b190c2bb10b9 delivered to both queues
+  Deleted     : instructor f93aefe1-7da5-415f-8dd2-5d8fdf1e8afd / staff 5bec6ff1-beb1-49e1-a0a6-3a1f2a2cb4c7
+
+################################################################################
+# 3. The two consumers, each on its own queue
+################################################################################
+second upload, so both queues have something for the consumers:
+aws s3api put-object --bucket assignment-submissions-bucket --key submissions/20261220-162214-assignment-2.txt --body ./sample/assignment-sample.txt
+"c217bc0e8b04ded45196d6399fd3d462"
+
+queue depth right after the upload:
+   assignment-instructor-queue : visible=1
+   assignment-staff-queue : visible=1
+
+$ ./Consume-Queue.ps1 -QueueName instructor
+Consuming queue 'instructor' -> http://localhost:4566/123456789012/assignment-instructor-queue
+   [instructor] new submission to grade: submissions/20261220-162214-assignment-2.txt (695 bytes)
+   [instructor] first lines: SAMPLE FILE FOR THE DEMO ONLY - the pipeline does not care what is inside it. |  | Student    : Saad Elnagar
+   [delete] message d6303c34-a7c5-4fbf-abd6-b186c7f90ffa removed with its ReceiptHandle
+   queue is empty
+Handled 1 message(s) from 'instructor'.
+
+$ ./Consume-Queue.ps1 -QueueName staff
+Consuming queue 'staff' -> http://localhost:4566/123456789012/assignment-staff-queue
+   [staff] recorded one submission: bucket=assignment-submissions-bucket size=695 at 12/20/2026 14:22:14
+   [delete] message 5646014f-a93a-40e4-90f2-7967a3a71f8e removed with its ReceiptHandle
+   queue is empty
+Handled 1 message(s) from 'staff'.
+
+################################################################################
+# 4. ./Remove-Pipeline.ps1
+################################################################################
+Removing the pipeline 'assignment'
+
+== 1. Empty and delete both queues
+   [ok] deleted queue instructor
+   [ok] deleted queue staff
+
+== 2. Delete the SNS topic (this drops both subscriptions)
+   [ok] deleted topic arn:aws:sns:us-east-1:123456789012:assignment-submission-uploaded
+
+== 3. Empty and delete the bucket
+   [ok] deleted bucket assignment-submissions-bucket
+
+== 4. Delete the IAM role and policy
+   [ok] deleted IAM role and policy
+
+State file removed.
+
+Pipeline removed.
+
+################################################################################
+# 5. Nothing left behind (queried on the emulator after the teardown)
+################################################################################
+queues : []
+topics : []
+buckets: []
+roles  : []
+state file present: no
+================================================================================
+  RESULT: deploy OK, demo PASSED (8 of 8 checks), both consumers handled their
+  own message and deleted it with its ReceiptHandle, teardown OK, no queue,
+  topic, bucket, role or state file left behind.
+================================================================================

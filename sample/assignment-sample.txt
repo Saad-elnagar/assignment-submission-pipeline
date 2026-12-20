@@ -1,0 +1,16 @@
+SAMPLE FILE FOR THE DEMO ONLY - the pipeline does not care what is inside it.
+
+Student    : Saad Elnagar
+Course     : CS301 - Cloud Computing
+Assignment : Assignment 3 - Event-driven submission pipeline
+Submitted  : 2026-12-20
+
+Answers
+1. An S3 bucket publishes an s3:ObjectCreated event to an SNS topic whenever a
+   new object lands under submissions/.
+2. The topic fans that one notification out to two SQS queues, one for the
+   instructor and one for the staff office.
+3. Each consumer reads its own queue and deletes the message with the
+   ReceiptHandle it received, so the same submission is never handled twice.
+
+Uploaded to S3 by Invoke-Demo.ps1 to trigger the s3:ObjectCreated event.
